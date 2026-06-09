@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Integration Calculator & Visualizer</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #f5f7fb;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            max-width: 800px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        h1 {
+            text-align: center;
+            color: #1e293b;
+            margin-top: 0;
+            font-size: 24px;
+        }
+        .calculator-grid {
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 20px;
+        }
+        @media (max-width: 768px) {
+            .calculator-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        .control-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        label {
+            font-weight: 600;
+            font-size: 14px;
+            color: #475569;
+        }
+        input {
+            padding: 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input:focus {
+            border-color: #3b82f6;
+        }
+        button {
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #1d4ed8;
+        }
+        .result-box {
+            margin-top: 15px;
+            padding: 15px;
+            background-color: #eff6ff;
+            border-left: 4px solid #3b82f6;
+            border-radius: 4px;
+        }
+        .result-title {
+            font-size: 14px;
+            color: #1e40af;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .result-value {
+            font-size: 22px;
+            font-weight: bold;
+            color: #1d4ed8;
+        }
+        .error {
+            color: #dc2626;
+            font-size: 14px;
+            margin-top: 5px;
+            display: none;
+        }
+        .graph-panel {
+            position: relative;
+            min-height: 300px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Definite Integration Calculator</h1>
+    
+    <div class="calculator-grid">
+        <div class="control-panel">
+            <div class="input-group">
+                <label for="functionInput">Function f(x)</label>
+                <input type="text" id="functionInput" value="x^2 - 4*x + 5" placeholder="e.g., x^2 - 5*x + 6">
+                <div id="errorMsg" class="error">Invalid math expression</div>
+            </div>
+            
+            <div class="input-group">
+                <label for="lowerBound">Lower Bound (a)</label>
+                <input type="number" id="lowerBound" value="2" step="any">
+            </div>
+            
+            <div class="input-group">
+                <label for="upperBound">Upper Bound (b)</label>
+                <input type="number" id="upperBound" value="4" step="any">
+            </div>
+            
+            <button onclick="calculateAndPlot()">Calculate & Plot</button>
+            
+            <div class="result-box">
+                <div class="result-title">Definite Integral Value (Area):</div>
+                <div id="resultDisplay" class="result-value">0.00</div>
+            </div>
+        </div>
+        
+        <div class="graph-panel">
+            <canvas id="integralChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    let chartInstance = null;
+
+    // Helper safely transforms raw standard math text notation to JavaScript executable code
+    function parseFunction(str) {
+        let clean = str.toLowerCase()
+            .replace(/(\d)(x)/g, '$1*$2') // Fix 4x -> 4*x
+            .replace(/x\^(\d+)/g, 'Math.pow(x, $1)') // Fix x^2 -> Math.pow(x, 2)
+            .replace(/sin/g, 'Math.sin')
+            .replace(/cos/g, 'Math.cos')
+            .replace(/tan/g, 'Math.tan');
+        return new Function('x', `return ${clean};`);
+    }
+
+    // Numerical integration using Simpson's Rule (gives fast accurate analytical approximations)
+    function integrate(f, a, b, n = 1000) {
+        if (n % 2 !== 0) n++; // Simpson's rule requires an even number of intervals
+        let h = (b - a) / n;
+        let sum = f(a) + f(b);
+
+        for (let i = 1; i < n; i++) {
+            let x = a + i * h;
+            sum += i % 2 === 0 ? 2 * f(x) : 4 * f(x);
+        }
+        return (h / 3) * sum;
+    }
+
+    function calculateAndPlot() {
+        const funcStr = document.getElementById('functionInput').value;
+        const a = parseFloat(document.getElementById('lowerBound').value);
+        const b = parseFloat(document.getElementById('upperBound').value);
+        const errorMsg = document.getElementById('errorMsg');
+        
+        errorMsg.style.display = 'none';
+        
+        let f;
+        try {
+            f = parseFunction(funcStr);
+            // Quick test calculation to check equation parsing validity
+            f(a); 
+        } catch (err) {
+            errorMsg.style.display = 'block';
+            return;
+        }
+
+        // 1. Compute Definite Integral value
+        const areaResult = integrate(f, a, b);
+        document.getElementById('resultDisplay').innerText = areaResult.toFixed(4);
+
+        // 2. Generate data arrays for charting mapping visual canvas parameters
+        const linePoints = [];
+        const fillPoints = [];
+        
+        // Dynamically span horizontal view range wider than strict selected integration boundaries
+        const padding = Math.max(1, Math.abs(b - a) * 0.5);
+        const startX = a - padding;
+        const endX = b + padding;
+        const steps = 150;
+        const stepSize = (endX - startX) / steps;
+
+        for (let i = 0; i <= steps; i++) {
+            let currX = startX + i * stepSize;
+            let currY = f(currX);
+            
+            // Skip tracking imaginary NaN results breaks outside core real definitions
+            if (!isNaN(currY) && isFinite(currY)) {
+                linePoints.push({ x: currX, y: currY });
+                
+                // If point resides exactly contained inside functional bounds, record for background fill highlights
+                if (currX >= a && currX <= b) {
+                    fillPoints.push({ x: currX, y: currY });
+                }
+            }
+        }
+
+        // 3. Render or refresh Chart Canvas Element view instance 
+        const ctx = document.getElementById('integralChart').getContext('2d');
+        
+        if (chartInstance) {
+            chartInstance.destroy();
+        }
+
+        chartInstance = new Chart(ctx, {
+            type: 'scatter',
+            data: {
+                datasets: [
+                    {
+                        label: 'f(x)',
+                        data: linePoints,
+                        showLine: true,
+                        borderColor: '#2563eb',
+                        borderWidth: 2.5,
+                        pointRadius: 0,
+                        fill: false
+                    },
+                    {
+                        label: 'Integrated Area',
+                        data: fillPoints,
+                        showLine: true,
+                        backgroundColor: 'rgba(59, 130, 246, 0.3)',
+                        borderColor: 'transparent',
+                        pointRadius: 0,
+                        fill: 'origin' // Fills down natively directly to the zero x axis line plane
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: {
+                        type: 'linear',
+                        position: 'bottom',
+                        grid: { color: '#e2e8f0' }
+                    },
+                    y: {
+                        grid: { color: '#e2e8f0' }
+                    }
+                },
+                plugins: {
+                    legend: { display: false }
+                }
+            }
+        });
+    }
+
+    // Initial launch payload execution on script setup startup run
+    window.onload = calculateAndPlot;
+</script>
+
+</body>
+</html>
